@@ -37,6 +37,15 @@ await build({
   legalComments: "none",
 });
 
+await build({
+  entryPoints: [path.join(projectRoot, "src", "background", "main.ts")],
+  outfile: path.join(outputRoot, "background.js"),
+  bundle: true,
+  format: "iife",
+  target: "chrome120",
+  legalComments: "none",
+});
+
 await cp(path.join(projectRoot, "extension", "manifest.json"), path.join(outputRoot, "manifest.json"));
 await cp(path.join(projectRoot, "src", "popup", "index.html"), path.join(outputRoot, "popup", "index.html"));
 await cp(path.join(projectRoot, "src", "popup", "popup.css"), path.join(outputRoot, "popup", "popup.css"));

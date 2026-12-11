@@ -8,23 +8,46 @@
   </head>
   <body>
     <main>
-      <header>
-        <img src="../icons/icon-48.png" width="42" height="42" alt="">
-        <div>
+      <header class="header">
+        <img class="app-icon" src="../icons/icon-48.png" width="32" height="32" alt="">
+        <div class="header-copy">
           <h1>B站快捷收藏</h1>
-          <p id="version">正在连接当前页面…</p>
+          <p id="connection" class="connection" data-state="loading" role="status">正在连接 B站…</p>
         </div>
       </header>
-      <section id="status" class="card" aria-live="polite">
-        <span class="label">快捷收藏夹</span>
-        <strong id="folder">读取中…</strong>
-        <button id="choose-folder" type="button">选择或更换</button>
+
+      <section class="settings" aria-label="扩展设置">
+        <div id="status" class="setting-row" aria-live="polite">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
+          <div class="setting-copy">
+            <h2>快捷收藏夹</h2>
+            <p id="folder" class="description">读取中…</p>
+          </div>
+          <button id="choose-folder" class="text-button" type="button" aria-label="选择或更换快捷收藏夹">更换<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+        </div>
+
+        <label class="setting-row toggle-row">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m10 8 6 4-6 4z"/></svg>
+          <span class="setting-copy">
+            <span id="playback-label" class="setting-title">默认倍速 <span class="rate">1.5×</span></span>
+            <span id="playback-description" class="description">手动调速后，当前视频保留你的选择</span>
+          </span>
+          <input id="playback-enabled" class="switch" type="checkbox" role="switch" aria-labelledby="playback-label" aria-describedby="playback-description" checked>
+        </label>
+
+        <label class="setting-row toggle-row">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+          <span class="setting-copy">
+            <span id="theme-label" class="setting-title">主题跟随系统</span>
+            <span id="system-theme" class="description">读取系统外观…</span>
+          </span>
+          <input id="theme-follow-system" class="switch" type="checkbox" role="switch" aria-labelledby="theme-label" aria-describedby="system-theme theme-help" disabled>
+        </label>
       </section>
-      <label class="toggle card">
-        <span><span class="label">默认播放速度</span><strong>1.5×</strong></span>
-        <input id="playback-enabled" type="checkbox" checked>
-      </label>
-      <p id="message" class="message"></p>
+
+      <p id="theme-help" class="help">系统外观变化时自动刷新页面；关闭后可手动选择主题。</p>
+      <p id="message" class="message" role="status" aria-live="polite"></p>
+      <footer><span>更改自动保存</span><span id="version"></span></footer>
     </main>
     <script src="popup.js"></script>
   </body>

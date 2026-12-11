@@ -59,7 +59,19 @@ extension_id="$(node -p 'JSON.parse(process.argv[1]).id' "$load_result")"
 if [[ "${QFAV_ALLOW_FAVORITE_WRITE:-0}" == "1" ]]; then
   export QFAV_TEST_FOLDER_ID="${QFAV_TEST_FOLDER_ID:-auto}"
 fi
-if [[ "${QFAV_ALLOW_FAVORITE_WRITE:-0}" == "1" && "${QFAV_FAVORITE_ONLY:-0}" == "1" ]]; then
+if [[ "${QFAV_FOLDER_PRIORITY_ONLY:-0}" == "1" ]]; then
+  QFAV_EXTENSION_ID="$extension_id" node scripts/check-folder-first-paint-browser.mjs
+elif [[ "${QFAV_HOVER_ONLY:-0}" == "1" ]]; then
+  QFAV_EXTENSION_ID="$extension_id" node scripts/check-hover-colors-browser.mjs
+elif [[ "${QFAV_CLICK_ONLY:-0}" == "1" ]]; then
+  QFAV_EXTENSION_ID="$extension_id" node scripts/check-cover-click-browser.mjs
+elif [[ "${QFAV_BUDGET_ONLY:-0}" == "1" ]]; then
+  QFAV_EXTENSION_ID="$extension_id" node scripts/check-request-budget-browser.mjs
+elif [[ "${QFAV_POPUP_ONLY:-0}" == "1" ]]; then
+  QFAV_EXTENSION_ID="$extension_id" node scripts/check-popup-browser.mjs
+elif [[ "${QFAV_THEME_ONLY:-0}" == "1" ]]; then
+  QFAV_EXTENSION_ID="$extension_id" node scripts/check-theme-browser.mjs
+elif [[ "${QFAV_ALLOW_FAVORITE_WRITE:-0}" == "1" && "${QFAV_FAVORITE_ONLY:-0}" == "1" ]]; then
   QFAV_EXTENSION_ID="$extension_id" node scripts/check-extension-browser.mjs --toggle-favorite --favorite-only
 elif [[ "${QFAV_ALLOW_FAVORITE_WRITE:-0}" == "1" ]]; then
   QFAV_EXTENSION_ID="$extension_id" node scripts/check-extension-browser.mjs --toggle-favorite

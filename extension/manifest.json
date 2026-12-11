@@ -1,9 +1,11 @@
 {
   "manifest_version": 3,
   "name": "B站快捷收藏与默认倍速",
-  "version": "1.0.0",
-  "description": "在B站普通视频封面和详情页快捷收藏或取消收藏，并可关闭默认1.5倍速。",
-  "permissions": ["storage"],
+  "version": "1.2.0",
+  "description": "在B站普通视频封面和详情页快捷收藏或取消收藏，支持默认1.5倍速，并让B站原生主题跟随系统外观。",
+  "permissions": [
+    "storage"
+  ],
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -26,10 +28,15 @@
         "https://space.bilibili.com/*",
         "https://t.bilibili.com/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_start",
       "all_frames": false,
       "world": "ISOLATED"
     }
-  ]
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
 }

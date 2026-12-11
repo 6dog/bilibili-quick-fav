@@ -1,10 +1,19 @@
+import { SettingsRepository, THEME_KEY } from "../shared/settings";
+import { EXTENSION_VERSION } from "../shared/types";
 import type { ExtensionStatus, PopupRequest, PopupResponse } from "../shared/types";
 
 const folder = document.querySelector<HTMLElement>("#folder")!;
 const version = document.querySelector<HTMLElement>("#version")!;
+const connection = document.querySelector<HTMLElement>("#connection")!;
+version.textContent = `v${EXTENSION_VERSION}`;
 const message = document.querySelector<HTMLElement>("#message")!;
 const chooseButton = document.querySelector<HTMLButtonElement>("#choose-folder")!;
 const playbackToggle = document.querySelector<HTMLInputElement>("#playback-enabled")!;
+
+function showMessage(text: string, tone: "error" | "hint" = "error"): void {
+  message.dataset.tone = tone;
+  message.textContent = text;
+}
 
 async function activeTabId(): Promise<number> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -21,14 +30,16 @@ async function send(request: PopupRequest): Promise<PopupResponse> {
 }
 
 function render(status: ExtensionStatus): void {
-  version.textContent = `版本 ${status.version} · ${status.accountStatus === "error" ? "账号读取失败" : status.signedIn ? "已登录" : "未登录"}`;
+  version.textContent = `v${status.version}`;
+  connection.textContent = status.accountStatus === "error" ? "账号读取失败" : status.signedIn ? "已连接 B站" : "尚未登录 B站";
+  connection.dataset.state = status.signedIn ? "ready" : "idle";
   folder.textContent = status.folder?.title ?? "尚未选择";
   playbackToggle.checked = status.playbackEnabled;
   chooseButton.disabled = !status.signedIn;
 }
 
 async function refresh(): Promise<void> {
-  message.textContent = "";
+  showMessage("");
   const response = await send({ type: "GET_STATUS" });
   if (!response.ok || !response.status) throw new Error(response.ok ? "无法读取状态" : response.error);
   render(response.status);
@@ -41,7 +52,7 @@ chooseButton.addEventListener("click", async () => {
     if (!response.ok) throw new Error(response.error);
     window.close();
   } catch (error) {
-    message.textContent = error instanceof Error ? error.message : "操作失败";
+    showMessage(error instanceof Error ? error.message : "操作失败");
     chooseButton.disabled = false;
   }
 });
@@ -53,16 +64,53 @@ playbackToggle.addEventListener("change", async () => {
     if (!response.ok) throw new Error(response.error);
   } catch (error) {
     playbackToggle.checked = !playbackToggle.checked;
-    message.textContent = error instanceof Error ? error.message : "操作失败";
+    showMessage(error instanceof Error ? error.message : "操作失败");
   } finally {
     playbackToggle.disabled = false;
   }
 });
 
 void refresh().catch((error) => {
-  folder.textContent = "不可用";
+  folder.textContent = "请先打开 B站页面";
   chooseButton.disabled = true;
   playbackToggle.disabled = true;
-  version.textContent = "未连接B站页面";
-  message.textContent = error instanceof Error ? error.message : "连接失败";
+  connection.textContent = "未连接 B站";
+  connection.dataset.state = "idle";
+  showMessage(error instanceof Error ? error.message : "连接失败", "hint");
+});
+
+// Theme preferences remain available even when the active tab is not Bilibili.
+const themeToggle = document.querySelector<HTMLInputElement>("#theme-follow-system")!;
+const systemTheme = document.querySelector<HTMLElement>("#system-theme")!;
+const themeSettings = new SettingsRepository();
+const systemMedia = matchMedia("(prefers-color-scheme: dark)");
+const renderSystemTheme = () => {
+  systemTheme.textContent = `当前系统：${systemMedia.matches ? "深色" : "浅色"}`;
+};
+renderSystemTheme();
+systemMedia.addEventListener("change", renderSystemTheme);
+let themeRevision = 0;
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes[THEME_KEY]) return;
+  themeRevision++;
+  themeToggle.checked = typeof changes[THEME_KEY].newValue === "boolean" ? changes[THEME_KEY].newValue : true;
+});
+const initialThemeRevision = themeRevision;
+void themeSettings.load().then(value => {
+  if (themeRevision === initialThemeRevision) themeToggle.checked = value.themeFollowSystem;
+  themeToggle.disabled = false;
+}).catch(() => { showMessage("无法读取主题设置，请重新打开扩展"); });
+themeToggle.addEventListener("change", async () => {
+  const previous = !themeToggle.checked;
+  const revision = themeRevision;
+  themeToggle.disabled = true;
+  try {
+    await themeSettings.setThemeFollowSystem(themeToggle.checked);
+    if (message.textContent === "主题设置保存失败，请重试") showMessage("");
+  } catch {
+    if (themeRevision === revision) themeToggle.checked = previous;
+    showMessage("主题设置保存失败，请重试");
+  } finally {
+    themeToggle.disabled = false;
+  }
 });

@@ -1,6 +1,6 @@
 {
   "name": "bilibili-quick-fav",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,6 +16,8 @@
     "test:browser": "node scripts/check-extension-browser.mjs",
     "browser:load": "node scripts/load-extension-browser.mjs",
     "test:release": "bash scripts/test-release-zip.sh",
+    "test:release:theme": "QFAV_THEME_ONLY=1 bash scripts/test-release-zip.sh",
+    "test:release:popup": "QFAV_POPUP_ONLY=1 bash scripts/test-release-zip.sh",
     "test:release:write": "QFAV_ALLOW_FAVORITE_WRITE=1 bash scripts/test-release-zip.sh"
   },
   "devDependencies": {

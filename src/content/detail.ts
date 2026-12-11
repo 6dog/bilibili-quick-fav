@@ -128,8 +128,7 @@ export class DetailController {
     this.#unsubscribe = this.service.subscribe(bvid, (snapshot) => {
       this.#snapshot = snapshot;
       this.ui.setDetail(snapshot, () => {
-        if (snapshot.status === "error") void this.service.load(bvid, "high", true);
-        else if (snapshot.status !== "mutating") void this.service.toggle(bvid);
+        void this.service.toggle(bvid, !snapshot.active);
       });
       this.scheduleLayout();
     });
@@ -177,7 +176,7 @@ export class DetailController {
     this.#stableFrames = signature === this.#lastSignature ? this.#stableFrames + 1 : 0;
     this.#lastSignature = signature;
     const settling = performance.now() < this.#settleUntil || this.#stableFrames < 4;
-    const stateReady = this.#snapshot.status !== "unknown" && this.#snapshot.status !== "loading";
+    const stateReady = true;
     const placement = computeDetailPlacement(
       this.#anchor.getBoundingClientRect(),
       this.#player.getBoundingClientRect(),

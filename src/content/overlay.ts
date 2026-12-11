@@ -52,9 +52,9 @@ export class OverlayUi {
       .layer.fullscreen-hidden .cover-button, .layer.fullscreen-hidden .detail-button { display: none !important; }
       button { font: inherit; }
       .cover-button, .detail-button { position: fixed; top: 0; left: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-      .cover-button { width: 32px; height: 32px; border-radius: 50%; color: rgba(255,255,255,.96); background: rgba(0,0,0,.58); box-shadow: 0 2px 8px rgba(0,0,0,.28); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .08s, transform .15s, background .15s; }
+      .cover-button { width: 32px; height: 32px; border-radius: 50%; color: rgba(255,255,255,.96); background: transparent; box-shadow: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .08s, transform .15s; }
       .cover-button.visible { opacity: 1; visibility: visible; pointer-events: auto; }
-      .cover-button:hover { transform: scale(1.12); background: rgba(0,0,0,.78); }
+      .cover-button:hover { transform: scale(1.12); background: transparent; }
       .cover-button.pressed { animation: cover-acknowledge .18s ease-out; }
       .cover-button.active { color: #00aeec; background: rgba(0,174,236,.26); }
       .cover-button.loading svg, .detail-button.loading svg { animation: pulse .75s ease-in-out infinite alternate; }
@@ -121,14 +121,14 @@ export class OverlayUi {
       button.dataset.active = activeKey;
     }
     button.classList.toggle("active", snapshot.active);
-    button.classList.toggle("loading", snapshot.status === "loading" || snapshot.status === "mutating");
+    button.classList.toggle("loading", snapshot.status === "unknown" || snapshot.status === "loading");
     button.disabled = false;
-    button.setAttribute("aria-busy", String(snapshot.status === "loading" || snapshot.status === "mutating"));
+    button.setAttribute("aria-busy", String(snapshot.status === "unknown" || snapshot.status === "loading"));
     const action = snapshot.active ? "从" : "收藏到";
     button.title = snapshot.status === "error"
       ? `${snapshot.message || "读取失败"}，点击重试`
-      : snapshot.status === "mutating"
-      ? (snapshot.active ? "正在收藏…" : "正在取消收藏…")
+      : snapshot.status === "unknown" || snapshot.status === "loading"
+      ? "正在读取收藏状态…"
       : snapshot.configured
         ? `${action}「${snapshot.folderTitle || "快捷收藏夹"}」`
         : "选择快捷收藏夹";
@@ -174,14 +174,20 @@ export class OverlayUi {
     if (hidden) this.hideCover();
   }
 
-  showNotice(message: string): void {
+  showPending(message: string): () => void {
+    this.showNotice(message, 0);
+    const notice = this.root.querySelector(".notice");
+    return () => notice?.remove();
+  }
+
+  showNotice(message: string, duration = 3200): void {
     this.root.querySelector(".notice")?.remove();
     const notice = document.createElement("div");
     notice.className = "notice";
     notice.setAttribute("role", "status");
     notice.textContent = message;
     this.layer.appendChild(notice);
-    window.setTimeout(() => notice.remove(), 3200);
+    if (duration > 0) window.setTimeout(() => notice.remove(), duration);
   }
 
   chooseFolder(folders: BiliFolder[]): Promise<BiliFolder | null> {

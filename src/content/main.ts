@@ -4,10 +4,13 @@ import { FOLDER_KEY_PREFIX, PLAYBACK_KEY, SETTINGS_KEY, SettingsRepository } fro
 import { BiliApi } from "./api";
 import { CoverController } from "./covers";
 import { DetailController } from "./detail";
+import { displayedViewerMid, observeDisplayedViewer } from "./displayed-viewer";
 import { FavoriteService } from "./favorites";
 import { OverlayUi } from "./overlay";
 import { PlaybackController } from "./playback";
 import { RouteCoordinator } from "./route";
+import { startThemeSync } from "./theme";
+import { waitForNativeFolderPaint } from "./native-folder-ready";
 
 async function waitForBody(): Promise<void> {
   if (document.body) return;
@@ -17,8 +20,12 @@ async function waitForBody(): Promise<void> {
 }
 
 async function start(): Promise<void> {
+  const stopTheme = await startThemeSync();
   await waitForBody();
-  if (document.getElementById("qfav-extension-root")) return;
+  // The native folder's app and list own the first render. Do not create the
+  // overlay, account relay, playback or whole-page observers during its boot.
+  await waitForNativeFolderPaint(new AbortController().signal);
+  if (document.getElementById("qfav-extension-root")) { stopTheme(); return; }
 
   const settings = new SettingsRepository();
   const currentSettings = await settings.load();
@@ -34,27 +41,46 @@ async function start(): Promise<void> {
   playback.start(currentSettings.playbackEnabled);
   covers.start();
   detail.start();
+  let preparationRevision = 0;
+  const prepareFavorites = () => {
+    const revision = ++preparationRevision;
+    void covers.whenReady().then(ready => {
+      if (!ready || revision !== preparationRevision) return;
+      if (displayedViewerMid()) void service.prepareContext();
+      void service.warmFolderPage();
+    });
+  };
   routes.subscribe((nextKey) => {
     service.resetRoute();
     covers.resetRoute();
     detail.resetRoute();
     playback.setRoute(nextKey);
+    prepareFavorites();
   });
   routes.start();
+  prepareFavorites();
 
   const refreshFavoriteContext = () => {
     service.invalidateContext();
-    void service.refreshSubscribed();
+    covers.resetPreparation();
+    void covers.whenReady().then(ready => { if (ready) void service.refreshSubscribed(); });
+    prepareFavorites();
   };
+
+  const stopViewerObserver = observeDisplayedViewer(() => {
+    refreshFavoriteContext();
+  });
 
   let legacyActive = false;
   const stopIfLegacy = () => {
     if (legacyActive || !document.getElementById("qfav-overlay-host")) return;
     legacyActive = true;
+    stopViewerObserver();
     service.invalidateContext();
     covers.destroy();
     detail.destroy();
     playback.destroy();
+    stopTheme();
     routes.stop();
     legacyObserver.disconnect();
     ui.showNotice("检测到旧版油猴脚本，请先禁用旧版再使用扩展");
@@ -65,6 +91,7 @@ async function start(): Promise<void> {
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
+    if (Object.keys(changes).some(key => key === SETTINGS_KEY || key.startsWith(FOLDER_KEY_PREFIX))) covers.resetPreparation();
     if (changes[PLAYBACK_KEY] || changes[SETTINGS_KEY]) {
       void settings.load().then((value) => playback.setEnabled(value.playbackEnabled));
     }
@@ -76,7 +103,7 @@ async function start(): Promise<void> {
       refreshFavoriteContext();
     }
   });
-  window.addEventListener("focus", refreshFavoriteContext);
+  window.addEventListener("focus", () => { void service.refreshOnFocus(); });
 
   chrome.runtime.onMessage.addListener(
     (request: PopupRequest, _sender, sendResponse: (response: PopupResponse) => void) => {

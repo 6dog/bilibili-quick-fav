@@ -5,6 +5,7 @@ import type { FavoriteSnapshot } from "../src/shared/types";
 function snapshot(status: FavoriteSnapshot["status"]): FavoriteSnapshot {
   return {
     status,
+    confirmedActive: null, desiredActive: null, revision: 0,
     active: false,
     configured: true,
     folderTitle: "快捷",
@@ -34,6 +35,8 @@ describe("favorite button responsiveness", () => {
     expect(ui.coverButton.classList.contains("pressed")).toBe(true);
 
     ui.updateCover(snapshot("mutating"));
+    expect(ui.coverButton.classList.contains("loading")).toBe(false);
+    expect(ui.coverButton.title).not.toMatch(/等待|正在/);
     expect(ui.coverButton.disabled).toBe(false);
     expect(ui.root.querySelector("style")?.textContent).not.toContain("cursor: progress");
     ui.destroy();
@@ -53,4 +56,32 @@ describe("favorite button responsiveness", () => {
     expect(ui.root.activeElement).toBe(ui.detailButton);
     ui.destroy();
   });
+});
+
+it("labels unknown and pending states as reading, never as not collected", () => {
+  const ui = new OverlayUi();
+  try {
+    ui.setDetail(snapshot("unknown"), () => undefined);
+    expect(ui.detailButton.title).toBe("正在读取收藏状态…");
+    expect(ui.detailButton.getAttribute("aria-busy")).toBe("true");
+    ui.setDetail(snapshot("loading"), () => undefined);
+    expect(ui.detailButton.title).toBe("正在读取收藏状态…");
+    ui.setDetail({ ...snapshot("active"), active: true }, () => undefined);
+    expect(ui.detailButton.classList.contains("active")).toBe(true);
+    expect(ui.detailButton.querySelector("svg")?.getAttribute("fill")).toBe("#00aeec");
+    expect(ui.detailButton.getAttribute("aria-busy")).toBe("false");
+  } finally { ui.destroy(); }
+});
+
+it("keeps pending feedback visible and does not erase the eventual result", async () => {
+  vi.useFakeTimers();
+  const ui = new OverlayUi();
+  try {
+    const clear = ui.showPending("正在取消收藏，等待B站确认…");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ui.root.querySelector(".notice")?.textContent).toContain("正在取消");
+    ui.showNotice("已从「快捷」移除");
+    clear();
+    expect(ui.root.querySelector(".notice")?.textContent).toBe("已从「快捷」移除");
+  } finally { ui.destroy(); vi.useRealTimers(); }
 });

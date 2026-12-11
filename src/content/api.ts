@@ -1,3 +1,5 @@
+import { displayedViewerMid, cachedViewerMid, rememberViewerMid, waitForDisplayedViewer } from "./displayed-viewer";
+import { aidFromBvid } from "../shared/bvid";
 import type { BiliFolder } from "../shared/types";
 
 const API_ROOT = "https://api.bilibili.com";
@@ -12,7 +14,7 @@ interface ApiEnvelope<T> {
 export class BiliApiError extends Error {
   constructor(
     message: string,
-    readonly kind: "transport" | "response" | "auth" | "invalid" | "folder-missing" | "cancelled",
+    readonly kind: "transport" | "response" | "auth" | "invalid" | "folder-missing" | "cancelled" | "rate-limit",
     readonly code?: number,
   ) {
     super(message);
@@ -39,10 +41,16 @@ async function request<T>(path: string, init: RequestInit = {}, parentSignal?: A
       ...init,
       signal: controller.signal,
     });
+    if (response.status === 412 || response.status === 429) {
+      throw new BiliApiError("B站暂时限制了请求，请稍后重试", "rate-limit", response.status);
+    }
     if (!response.ok) {
       throw new BiliApiError(`HTTP ${response.status}`, "transport", response.status);
     }
     const envelope = asEnvelope<T>(await response.json());
+    if ([-412, -509, -352, -799].includes(envelope.code)) {
+      throw new BiliApiError("B站暂时限制了请求，请稍后重试", "rate-limit", envelope.code);
+    }
     if (envelope.code !== 0) {
       const kind = envelope.code === -101 ? "auth" : "response";
       throw new BiliApiError(envelope.message || `B站接口错误 ${envelope.code}`, kind, envelope.code);
@@ -68,21 +76,43 @@ function readCsrf(): string {
 }
 
 export function favoriteMutationBody(aid: number, folderId: string, active: boolean, csrf: string): URLSearchParams {
+  if (!Number.isSafeInteger(aid) || aid <= 0 || !/^[1-9]\d{0,19}$/.test(folderId)) {
+    throw new BiliApiError("收藏夹或视频编号无效，请重新选择收藏夹", "invalid");
+  }
   const body = new URLSearchParams({ rid: String(aid), type: "2", csrf });
   body.set(active ? "add_media_ids" : "del_media_ids", folderId);
   return body;
 }
 
 export class BiliApi {
-  async getViewerMid(signal?: AbortSignal): Promise<string> {
+  async getViewerMid(signal?: AbortSignal, fresh = false): Promise<string> {
+    if (signal?.aborted) throw new BiliApiError("请求已取消", "cancelled");
+    if (!fresh) {
+      const immediate = displayedViewerMid();
+      if (immediate) { await rememberViewerMid(immediate); return immediate; }
+      const cached = await cachedViewerMid();
+      if (signal?.aborted) throw new BiliApiError("请求已取消", "cancelled");
+      if (cached) return cached;
+      try {
+        const displayed = await waitForDisplayedViewer(signal);
+        if (displayed) { await rememberViewerMid(displayed); return displayed; }
+      } catch {
+        throw new BiliApiError("请求已取消", "cancelled");
+      }
+    }
     const data = await request<{ mid?: number }>("/x/web-interface/nav", {}, signal);
     if (!Number.isFinite(data.mid) || Number(data.mid) <= 0) {
       throw new BiliApiError("尚未登录B站", "auth");
     }
-    return String(data.mid);
+    const mid = String(data.mid);
+    await rememberViewerMid(mid);
+    return mid;
   }
 
   async getAid(bvid: string, signal?: AbortSignal): Promise<number> {
+    if (signal?.aborted) throw new BiliApiError("请求已取消", "cancelled");
+    const local = aidFromBvid(bvid);
+    if (local !== null) return local;
     const data = await request<{ aid?: number }>(
       `/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
       {},
@@ -94,47 +124,47 @@ export class BiliApi {
     return Number(data.aid);
   }
 
-  async getFolders(mid: string, aid?: number, signal?: AbortSignal): Promise<BiliFolder[]> {
-    const query = new URLSearchParams({ up_mid: mid });
-    if (aid) {
-      query.set("type", "2");
-      query.set("rid", String(aid));
+  // Use the paginated endpoint, not list-all shared by the site's sidebar.
+  // Stop as soon as the selected folder is found when checking one video.
+  private async readFolders(mid: string, aid?: number, signal?: AbortSignal, targetId?: string): Promise<BiliFolder[]> {
+    const folders: BiliFolder[] = [];
+    for (let page = 1; page <= 50; page += 1) {
+      const query = new URLSearchParams({ up_mid: mid, pn: String(page), ps: "20" });
+      if (aid) { query.set("type", "2"); query.set("rid", String(aid)); }
+      const data = await request<{ list?: unknown[]; count?: number; has_more?: boolean }>(
+        `/x/v3/fav/folder/created/list?${query}`, {}, signal,
+      );
+      if (!Array.isArray(data.list) || !Number.isInteger(data.count) || data.count! < 0) {
+        throw new BiliApiError("收藏夹列表无效", "invalid");
+      }
+      for (const item of data.list) {
+        if (!item || typeof item !== "object") throw new BiliApiError("收藏夹数据无效", "invalid");
+        const row = item as Record<string, unknown>;
+        if (!/^\d+$/.test(String(row.id)) || Number(row.id) <= 0 || typeof row.title !== "string") {
+          throw new BiliApiError("收藏夹数据无效", "invalid");
+        }
+        if (aid && ![0, 1, "0", "1"].includes(row.fav_state as string | number)) {
+          throw new BiliApiError("无法确认收藏状态", "invalid");
+        }
+        folders.push({ id: String(row.id), title: row.title, favorite: Number(row.fav_state) === 1,
+          mediaCount: Number.isFinite(Number(row.media_count)) ? Number(row.media_count) : 0 });
+      }
+      if (targetId && folders.some((folder) => folder.id === targetId)) return folders;
+      if (folders.length >= data.count! && !data.has_more) return folders;
+      if (data.list.length === 0) throw new BiliApiError("收藏夹列表不完整，请稍后再试", "invalid");
     }
-    const data = await request<{ list?: unknown[] }>(
-      `/x/v3/fav/folder/created/list-all?${query}`,
-      {},
-      signal,
-    );
-    if (!Array.isArray(data.list)) throw new BiliApiError("收藏夹列表无效", "invalid");
-    return data.list.flatMap((item) => {
-      if (!item || typeof item !== "object") return [];
-      const row = item as Record<string, unknown>;
-      if (!Number.isFinite(Number(row.id)) || typeof row.title !== "string") return [];
-      return [{
-        id: String(row.id),
-        title: row.title,
-        favorite: row.fav_state === 1,
-        mediaCount: Number.isFinite(Number(row.media_count)) ? Number(row.media_count) : 0,
-      }];
-    });
+    throw new BiliApiError("收藏夹列表过长，请稍后再试", "invalid");
+  }
+
+  async getFolders(mid: string, aid?: number, signal?: AbortSignal): Promise<BiliFolder[]> {
+    return this.readFolders(mid, aid, signal);
   }
 
   async getFolderState(mid: string, aid: number, folderId: string, signal?: AbortSignal): Promise<boolean> {
-    const query = new URLSearchParams({ up_mid: mid, type: "2", rid: String(aid) });
-    const data = await request<{ list?: unknown[] }>(`/x/v3/fav/folder/created/list-all?${query}`, {}, signal);
-    if (!Array.isArray(data.list)) throw new BiliApiError("收藏夹列表无效", "invalid");
-    const folders = data.list.map((item) => {
-      if (!item || typeof item !== "object") throw new BiliApiError("收藏夹数据无效", "invalid");
-      const row = item as Record<string, unknown>;
-      if (!/^\d+$/.test(String(row.id)) || Number(row.id) <= 0 || typeof row.title !== "string") {
-        throw new BiliApiError("收藏夹数据无效", "invalid");
-      }
-      return row;
-    });
-    const folder = folders.find((item) => String(item.id) === folderId);
+    const folders = await this.readFolders(mid, aid, signal, folderId);
+    const folder = folders.find((item) => item.id === folderId);
     if (!folder) throw new BiliApiError("快捷收藏夹不存在或已被删除", "folder-missing");
-    if (![0, 1, "0", "1"].includes(folder.fav_state as string | number)) throw new BiliApiError("无法确认收藏状态", "invalid");
-    return Number(folder.fav_state) === 1;
+    return folder.favorite;
   }
 
   async setFolderState(aid: number, folderId: string, active: boolean, signal?: AbortSignal): Promise<void> {
