@@ -59,7 +59,9 @@ extension_id="$(node -p 'JSON.parse(process.argv[1]).id' "$load_result")"
 if [[ "${QFAV_ALLOW_FAVORITE_WRITE:-0}" == "1" ]]; then
   export QFAV_TEST_FOLDER_ID="${QFAV_TEST_FOLDER_ID:-auto}"
 fi
-if [[ "${QFAV_FOLDER_PRIORITY_ONLY:-0}" == "1" ]]; then
+if [[ "${QFAV_AUTO_NEXT_ONLY:-0}" == "1" ]]; then
+  QFAV_EXTENSION_ID="$extension_id" node scripts/check-auto-next-browser.mjs
+elif [[ "${QFAV_FOLDER_PRIORITY_ONLY:-0}" == "1" ]]; then
   QFAV_EXTENSION_ID="$extension_id" node scripts/check-folder-first-paint-browser.mjs
 elif [[ "${QFAV_HOVER_ONLY:-0}" == "1" ]]; then
   QFAV_EXTENSION_ID="$extension_id" node scripts/check-hover-colors-browser.mjs

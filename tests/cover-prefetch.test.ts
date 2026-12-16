@@ -30,7 +30,7 @@ function setup(count=12) {
   const service={load,snapshot:(bvid:string)=>entries.get(bvid)??unknown,subscribe:()=>()=>{},toggle:vi.fn()} as unknown as FavoriteService;
   const ui=new OverlayUi(), covers=new CoverController(service,ui);covers.start();
   const emit=(indexes:number[])=>observed(indexes.map(i=>({target:links[i]!,isIntersecting:true,intersectionRatio:1})) as unknown as IntersectionObserverEntry[],{} as IntersectionObserver);
-  return {links,load,ui,covers,emit};
+  return {links,load,ui,covers,emit,service};
 }
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();document.body.innerHTML="";});
 describe("bounded visible cover preparation",()=>{
@@ -85,6 +85,25 @@ describe("bounded visible cover preparation",()=>{
     const t=setup(4);t.load.mockResolvedValueOnce({...unknown,status:"error",message:"blocked"});try{
       t.emit([0,1,2,3]);await vi.advanceTimersByTimeAsync(20_000);
       expect(t.load).toHaveBeenCalledTimes(1);
+    }finally{t.covers.destroy();t.ui.destroy();}
+  });
+  it("does not loop on an unconfirmed passive read",async()=>{
+    const t=setup(1);try{
+      t.load.mockResolvedValue({...unknown,configured:true});
+      t.emit([0]);await vi.advanceTimersByTimeAsync(10000);
+      expect(t.load).toHaveBeenCalledTimes(1);
+    }finally{t.covers.destroy();t.ui.destroy();}
+  });
+  it("rejects clicks on recycled cards before the scan frame",()=>{
+    const t=setup(2);try{
+      const link=t.links[0]!;
+      link.dispatchEvent(new FocusEvent("focusin",{bubbles:true}));
+      link.href="https://www.bilibili.com/video/BV99/";
+      t.ui.coverButton.click();
+      expect(t.service.toggle).not.toHaveBeenCalled();
+      t.links[1]!.dispatchEvent(new FocusEvent("focusin",{bubbles:true}));
+      t.ui.coverButton.click();
+      expect(t.service.toggle).toHaveBeenCalledWith("BV1",true);
     }finally{t.covers.destroy();t.ui.destroy();}
   });
 });

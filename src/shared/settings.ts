@@ -2,6 +2,7 @@ import type { QuickFolder, SettingsV1 } from "./types";
 
 export const SETTINGS_KEY = "qfav.settings.v1";
 export const THEME_KEY = "qfav.theme-follow-system.v1";
+export const AUTO_NEXT_KEY = "qfav.block-auto-next.v1";
 export const PLAYBACK_KEY = "qfav.playback.v2";
 export const FOLDER_KEY_PREFIX = "qfav.folder.v2.";
 export const folderStorageKey = (mid: string): string => `${FOLDER_KEY_PREFIX}${mid}`;
@@ -12,6 +13,7 @@ export const DEFAULT_SETTINGS: SettingsV1 = {
   foldersByMid: {},
   playbackEnabled: true,
   themeFollowSystem: true,
+  blockAutoNext: true,
 };
 
 export function normalizeSettings(value: unknown): SettingsV1 {
@@ -34,6 +36,7 @@ export function normalizeSettings(value: unknown): SettingsV1 {
   return {
     schemaVersion: 1,
     foldersByMid,
+    blockAutoNext: typeof candidate.blockAutoNext === "boolean" ? candidate.blockAutoNext : true,
     themeFollowSystem: typeof candidate.themeFollowSystem === "boolean" ? candidate.themeFollowSystem : true,
     playbackEnabled:
       typeof candidate.playbackEnabled === "boolean"
@@ -48,6 +51,7 @@ export class SettingsRepository {
     const settings = normalizeSettings(result[SETTINGS_KEY]);
     if (typeof result[THEME_KEY] === "boolean") settings.themeFollowSystem = result[THEME_KEY];
     if (typeof result[PLAYBACK_KEY] === "boolean") settings.playbackEnabled = result[PLAYBACK_KEY];
+    if (typeof result[AUTO_NEXT_KEY] === "boolean") settings.blockAutoNext = result[AUTO_NEXT_KEY];
     for (const [key, value] of Object.entries(result)) {
       if (!key.startsWith(FOLDER_KEY_PREFIX)) continue;
       const mid = key.slice(FOLDER_KEY_PREFIX.length);
@@ -87,6 +91,10 @@ export class SettingsRepository {
 
   async setThemeFollowSystem(enabled: boolean): Promise<void> {
     await chrome.storage.local.set({ [THEME_KEY]: enabled });
+  }
+
+  async setBlockAutoNext(enabled: boolean): Promise<void> {
+    await chrome.storage.local.set({ [AUTO_NEXT_KEY]: enabled });
   }
 
   async setPlaybackEnabled(enabled: boolean): Promise<void> {

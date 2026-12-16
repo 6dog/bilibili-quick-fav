@@ -1,4 +1,4 @@
-import { SettingsRepository, THEME_KEY } from "../shared/settings";
+import { AUTO_NEXT_KEY, SettingsRepository, THEME_KEY } from "../shared/settings";
 import { EXTENSION_VERSION } from "../shared/types";
 import type { ExtensionStatus, PopupRequest, PopupResponse } from "../shared/types";
 
@@ -112,5 +112,33 @@ themeToggle.addEventListener("change", async () => {
     showMessage("主题设置保存失败，请重试");
   } finally {
     themeToggle.disabled = false;
+  }
+});
+
+// Playback preferences are available without a connected Bilibili tab.
+const autoNextToggle = document.querySelector<HTMLInputElement>("#block-auto-next")!;
+let autoNextRevision = 0;
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes[AUTO_NEXT_KEY]) return;
+  autoNextRevision++;
+  autoNextToggle.checked = typeof changes[AUTO_NEXT_KEY].newValue === "boolean" ? changes[AUTO_NEXT_KEY].newValue : true;
+});
+const initialAutoNextRevision = autoNextRevision;
+void themeSettings.load().then(value => {
+  if (autoNextRevision === initialAutoNextRevision) autoNextToggle.checked = value.blockAutoNext;
+  autoNextToggle.disabled = false;
+}).catch(() => { showMessage("无法读取连播设置，请重新打开扩展"); });
+autoNextToggle.addEventListener("change", async () => {
+  const previous = !autoNextToggle.checked;
+  const revision = autoNextRevision;
+  autoNextToggle.disabled = true;
+  try {
+    await themeSettings.setBlockAutoNext(autoNextToggle.checked);
+    if (message.textContent === "连播设置保存失败，请重试") showMessage("");
+  } catch {
+    if (autoNextRevision === revision) autoNextToggle.checked = previous;
+    showMessage("连播设置保存失败，请重试");
+  } finally {
+    autoNextToggle.disabled = false;
   }
 });

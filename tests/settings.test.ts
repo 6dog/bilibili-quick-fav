@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS, folderStorageKey, normalizeSettings, PLAYBACK_KEY, THEME_KEY, SETTINGS_KEY, SettingsRepository } from "../src/shared/settings";
+import { AUTO_NEXT_KEY, DEFAULT_SETTINGS, folderStorageKey, normalizeSettings, PLAYBACK_KEY, THEME_KEY, SETTINGS_KEY, SettingsRepository } from "../src/shared/settings";
 
 describe("normalizeSettings", () => {
   it("returns safe defaults for invalid input", () => {
@@ -18,6 +18,7 @@ describe("normalizeSettings", () => {
       },
     })).toEqual({
       schemaVersion: 1,
+      blockAutoNext: true,
       playbackEnabled: false,
       themeFollowSystem: true,
       foldersByMid: { "123": { id: "456", title: "稍后看" } },
@@ -44,10 +45,13 @@ describe("SettingsRepository", () => {
       settings.setFolder("10", { id: "30", title: "新收藏夹" }),
       settings.setPlaybackEnabled(false),
       settings.setThemeFollowSystem(false),
+      settings.setBlockAutoNext(false),
     ]);
     expect(values[folderStorageKey("10")]).toEqual({ id: "30", title: "新收藏夹" });
     expect(values[PLAYBACK_KEY]).toBe(false);
     expect(values[THEME_KEY]).toBe(false);
+    expect(values[AUTO_NEXT_KEY]).toBe(false);
+    expect((await settings.load()).blockAutoNext).toBe(false);
     expect(await settings.load()).toMatchObject({ playbackEnabled: false, themeFollowSystem: false, foldersByMid: { "10": { id: "30" } } });
     await settings.clearFolder("10");
     expect(await settings.getFolder("10")).toBeNull();

@@ -28,7 +28,7 @@ class FakeApi extends BiliApi {
 }
 
 class MemorySettings extends SettingsRepository {
-  value: SettingsV1 = { schemaVersion: 1, foldersByMid: { "10": { id: "20", title: "快捷" } }, playbackEnabled: true, themeFollowSystem: true };
+  value: SettingsV1 = { schemaVersion: 1, foldersByMid: { "10": { id: "20", title: "快捷" } }, playbackEnabled: true, themeFollowSystem: true, blockAutoNext: true };
   override async load(): Promise<SettingsV1> { return structuredClone(this.value); }
   override async save(value: SettingsV1): Promise<void> { this.value = structuredClone(value); }
   override async getFolder(mid: string): Promise<QuickFolder | null> { return this.value.foldersByMid[mid] ?? null; }

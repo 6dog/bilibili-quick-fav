@@ -1,4 +1,4 @@
-export const EXTENSION_VERSION = "1.2.0";
+export const EXTENSION_VERSION = "1.1.5";
 export const DEFAULT_PLAYBACK_RATE = 1.5;
 
 export interface QuickFolder {
@@ -11,6 +11,7 @@ export interface SettingsV1 {
   foldersByMid: Record<string, QuickFolder>;
   playbackEnabled: boolean;
   themeFollowSystem: boolean;
+  blockAutoNext: boolean;
 }
 
 export type FavoriteStatus =

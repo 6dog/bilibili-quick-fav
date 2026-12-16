@@ -216,7 +216,7 @@ describe("native theme synchronization", () => {
     } } });
     const css = link();
     const repo = new SettingsRepository();
-    vi.spyOn(repo, "load").mockResolvedValue({ schemaVersion: 1, foldersByMid: {}, playbackEnabled: true, themeFollowSystem: false });
+    vi.spyOn(repo, "load").mockResolvedValue({ schemaVersion: 1, foldersByMid: {}, playbackEnabled: true, themeFollowSystem: false, blockAutoNext: true });
     cleanup = await startThemeSync(repo);
     expect(css.href).toContain("/light.css");
     for (const fn of callbacks) fn({ [THEME_KEY]: { newValue: true } }, "local");

@@ -157,7 +157,7 @@ export class CoverController {
     this.#intersection?.observe(surface);
     if (restoreActive) {
       requestAnimationFrame(() => {
-        if (this.#linkRecords.get(link) === record) this.activate(record);
+        if (!this.#active && this.#linkRecords.get(link) === record) this.activate(record);
       });
     }
   }
@@ -190,11 +190,13 @@ export class CoverController {
       this.#scanFrame = null;
       if (!this.#scanningReady || this.#destroyed) return;
       const links = new Set(this.#pendingLinks);
-      const roots = [...this.#pendingRoots].filter(root => root.isConnected);
+      const roots = new Set([...this.#pendingRoots].filter(root => root.isConnected));
       this.#pendingLinks.clear(); this.#pendingRoots.clear();
       // Merge nested insertions and measure each affected cover once per frame.
       for (const root of roots) {
-        if (roots.some(other => other !== root && other.contains(root))) continue;
+        let parent = root.parentElement;
+        while (parent && !roots.has(parent)) parent = parent.parentElement;
+        if (parent) continue;
         const owner = root.closest(VIDEO_LINK_SELECTOR);
         if (owner instanceof HTMLAnchorElement) links.add(owner);
         for (const link of root.querySelectorAll<HTMLAnchorElement>(VIDEO_LINK_SELECTOR)) links.add(link);
@@ -279,7 +281,7 @@ export class CoverController {
       this.clearActive();
       return;
     }
-    this.ui.showCover(rect, this.service.snapshot(record.bvid), () => this.act(record.bvid));
+    this.ui.showCover(rect, this.service.snapshot(record.bvid), () => this.act(record));
     // Fly-over scrolling should not query the server for every cover.
     this.#hoverTimer = window.setTimeout(() => {
       this.#hoverTimer = null;
@@ -324,11 +326,11 @@ export class CoverController {
         if (!this.#visible.has(record) || !record.surface.isConnected) continue;
         const state = await this.service.load(record.bvid, "normal");
         if (this.#destroyed || generation !== this.#prefetchGeneration) break;
-        if (!state || state.status === "error" || !state.configured) {
+        if (!state || state.status === "error" || !state.configured || state.confirmedActive === null) {
           this.#preparedUntil.set(record.bvid,Date.now()+5_000);
           continueBatch = false; break;
         }
-        if (state.confirmedActive !== null) this.#preparedUntil.set(record.bvid, state.checkedAt ? state.checkedAt+60_000 : Date.now()+60_000);
+        this.#preparedUntil.set(record.bvid, Math.max(Date.now()+5_000, (state.checkedAt ?? Date.now())+60_000));
       }
     } finally {
       this.#prefetchRunning = false;
@@ -339,7 +341,14 @@ export class CoverController {
 
   readonly onViewportScroll = (): void => { this.clearActive(); this.schedulePrefetch(); };
 
-  private act(bvid: string): void {
+  private act(record: CoverRecord): void {
+    if (this.#active !== record) return;
+    const { link, surface, bvid } = record;
+    // A virtual list can recycle a card before the next scan frame.
+    if (!link.isConnected || !surface.isConnected || !link.matches(VIDEO_LINK_SELECTOR) || extractBvid(link) !== bvid) {
+      this.clearActive();
+      return;
+    }
     const snapshot = this.service.snapshot(bvid);
     if (this.#hoverTimer !== null) window.clearTimeout(this.#hoverTimer);
     this.#hoverTimer = null;
@@ -353,7 +362,7 @@ export class CoverController {
       this.clearActive();
       return;
     }
-    this.ui.showCover(rect, this.service.snapshot(this.#active.bvid), () => { if (this.#active) this.act(this.#active.bvid); });
+    this.ui.showCover(rect, this.service.snapshot(this.#active.bvid), () => { if (this.#active) this.act(this.#active); });
   }
 
   readonly clearActive = (): void => {

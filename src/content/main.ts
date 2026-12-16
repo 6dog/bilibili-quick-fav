@@ -1,12 +1,13 @@
 import type { PopupRequest, PopupResponse } from "../shared/types";
 import { DEFAULT_PLAYBACK_RATE, EXTENSION_VERSION } from "../shared/types";
-import { FOLDER_KEY_PREFIX, PLAYBACK_KEY, SETTINGS_KEY, SettingsRepository } from "../shared/settings";
+import { AUTO_NEXT_KEY, FOLDER_KEY_PREFIX, PLAYBACK_KEY, SETTINGS_KEY, SettingsRepository } from "../shared/settings";
 import { BiliApi } from "./api";
 import { CoverController } from "./covers";
 import { DetailController } from "./detail";
 import { displayedViewerMid, observeDisplayedViewer } from "./displayed-viewer";
 import { FavoriteService } from "./favorites";
 import { OverlayUi } from "./overlay";
+import { AutoNextController } from "./auto-next";
 import { PlaybackController } from "./playback";
 import { RouteCoordinator } from "./route";
 import { startThemeSync } from "./theme";
@@ -36,6 +37,8 @@ async function start(): Promise<void> {
   const covers = new CoverController(service, ui);
   const detail = new DetailController(service, ui);
   const playback = new PlaybackController();
+  const autoNext = new AutoNextController();
+  autoNext.start(currentSettings.blockAutoNext);
   const routes = new RouteCoordinator();
 
   playback.start(currentSettings.playbackEnabled);
@@ -80,6 +83,7 @@ async function start(): Promise<void> {
     covers.destroy();
     detail.destroy();
     playback.destroy();
+    autoNext.destroy();
     stopTheme();
     routes.stop();
     legacyObserver.disconnect();
@@ -92,6 +96,9 @@ async function start(): Promise<void> {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (Object.keys(changes).some(key => key === SETTINGS_KEY || key.startsWith(FOLDER_KEY_PREFIX))) covers.resetPreparation();
+    if (changes[AUTO_NEXT_KEY] || changes[SETTINGS_KEY]) {
+      void settings.load().then(value => autoNext.setEnabled(value.blockAutoNext));
+    }
     if (changes[PLAYBACK_KEY] || changes[SETTINGS_KEY]) {
       void settings.load().then((value) => playback.setEnabled(value.playbackEnabled));
     }

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "B站快捷收藏与默认倍速",
-  "version": "1.2.0",
-  "description": "在B站普通视频封面和详情页快捷收藏或取消收藏，支持默认1.5倍速，并让B站原生主题跟随系统外观。",
+  "version": "1.1.5",
+  "description": "在B站普通视频封面和详情页快捷收藏或取消收藏，支持默认1.5倍速、禁止自动连播，并让B站原生主题跟随系统外观。",
   "permissions": [
     "storage"
   ],
