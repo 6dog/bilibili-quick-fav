@@ -67,7 +67,7 @@ for (const size of [16, 32, 48, 128]) {
 
 const promoSvg = await readFile(path.join(projectRoot, "assets", "store-promo.svg"));
 await mkdir(path.join(projectRoot, "dist", "store-assets"), { recursive: true });
-await sharp(promoSvg).png().toFile(path.join(projectRoot, "dist", "store-assets", "small-promo-440x280.png"));
+await sharp(promoSvg).flatten({ background: "#07253B" }).png().toFile(path.join(projectRoot, "dist", "store-assets", "small-promo-440x280.png"));
 await cp(path.join(projectRoot, "assets", "store-screenshot.png"), path.join(projectRoot, "dist", "store-assets", "screenshot-1280x800.png"));
 await cp(path.join(projectRoot, "assets", "store-cover.png"), path.join(projectRoot, "dist", "store-assets", "cover-1280x800.png"));
 await cp(path.join(projectRoot, "assets", "store-picker.png"), path.join(projectRoot, "dist", "store-assets", "picker-1280x800.png"));
