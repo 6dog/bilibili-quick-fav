@@ -52,7 +52,7 @@ describe("bounded visible cover preparation",()=>{
       t.emit([0,1,2,3]);await vi.advanceTimersByTimeAsync(300);
       t.links[0]!.dispatchEvent(new FocusEvent("focusin",{bubbles:true}));
       expect(t.ui.coverButton.classList.contains("active")).toBe(true);
-      expect(t.ui.coverButton.querySelector("svg")?.getAttribute("fill")).toBe("#00aeec");
+      expect(t.ui.coverButton.querySelector("svg")?.getAttribute("fill")).toBe("#ffffff");
       t.links[1]!.dispatchEvent(new FocusEvent("focusin",{bubbles:true}));
       expect(t.ui.coverButton.classList.contains("active")).toBe(false);
       expect(t.ui.coverButton.querySelector("svg")?.getAttribute("fill")).toBe("none");

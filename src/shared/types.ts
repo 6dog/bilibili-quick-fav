@@ -1,4 +1,4 @@
-export const EXTENSION_VERSION = "1.1.5";
+export const EXTENSION_VERSION = "1.1.7";
 export const DEFAULT_PLAYBACK_RATE = 1.5;
 
 export interface QuickFolder {
@@ -48,8 +48,7 @@ export interface ExtensionStatus {
 
 export type PopupRequest =
   | { type: "GET_STATUS" }
-  | { type: "OPEN_FOLDER_PICKER" }
-  | { type: "SET_PLAYBACK_ENABLED"; enabled: boolean };
+  | { type: "OPEN_FOLDER_PICKER" };
 
 export type PopupResponse =
   | { ok: true; status?: ExtensionStatus }

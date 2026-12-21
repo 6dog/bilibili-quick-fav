@@ -1,4 +1,4 @@
-import { AUTO_NEXT_KEY, SettingsRepository, THEME_KEY } from "../shared/settings";
+import { AUTO_NEXT_KEY, PLAYBACK_KEY, SettingsRepository, THEME_KEY } from "../shared/settings";
 import { EXTENSION_VERSION } from "../shared/types";
 import type { ExtensionStatus, PopupRequest, PopupResponse } from "../shared/types";
 
@@ -9,6 +9,10 @@ version.textContent = `v${EXTENSION_VERSION}`;
 const message = document.querySelector<HTMLElement>("#message")!;
 const chooseButton = document.querySelector<HTMLButtonElement>("#choose-folder")!;
 const playbackToggle = document.querySelector<HTMLInputElement>("#playback-enabled")!;
+const themeToggle = document.querySelector<HTMLInputElement>("#theme-follow-system")!;
+const autoNextToggle = document.querySelector<HTMLInputElement>("#block-auto-next")!;
+const systemTheme = document.querySelector<HTMLElement>("#system-theme")!;
+const localSettings = new SettingsRepository();
 
 function showMessage(text: string, tone: "error" | "hint" = "error"): void {
   message.dataset.tone = tone;
@@ -23,18 +27,22 @@ async function activeTabId(): Promise<number> {
 
 async function send(request: PopupRequest): Promise<PopupResponse> {
   try {
-    return await chrome.tabs.sendMessage(await activeTabId(), request) as PopupResponse;
+    return (await chrome.tabs.sendMessage(await activeTabId(), request)) as PopupResponse;
   } catch {
-    throw new Error("请在B站页面中使用这个扩展");
+    throw new Error("打开 B站页面后可更换收藏夹");
   }
 }
 
 function render(status: ExtensionStatus): void {
   version.textContent = `v${status.version}`;
-  connection.textContent = status.accountStatus === "error" ? "账号读取失败" : status.signedIn ? "已连接 B站" : "尚未登录 B站";
+  connection.textContent =
+    status.accountStatus === "error"
+      ? "账号读取失败"
+      : status.signedIn
+        ? "已连接 B站"
+        : "尚未登录 B站";
   connection.dataset.state = status.signedIn ? "ready" : "idle";
-  folder.textContent = status.folder?.title ?? "尚未选择";
-  playbackToggle.checked = status.playbackEnabled;
+  folder.textContent = status.folder?.title ?? "默认收藏夹";
   chooseButton.disabled = !status.signedIn;
 }
 
@@ -57,88 +65,103 @@ chooseButton.addEventListener("click", async () => {
   }
 });
 
-playbackToggle.addEventListener("change", async () => {
-  playbackToggle.disabled = true;
-  try {
-    const response = await send({ type: "SET_PLAYBACK_ENABLED", enabled: playbackToggle.checked });
-    if (!response.ok) throw new Error(response.error);
-  } catch (error) {
-    playbackToggle.checked = !playbackToggle.checked;
-    showMessage(error instanceof Error ? error.message : "操作失败");
-  } finally {
-    playbackToggle.disabled = false;
-  }
-});
+let tabConnected = false;
+void refresh()
+  .then(() => {
+    tabConnected = true;
+  })
+  .catch(() => {
+    chooseButton.disabled = true;
+    connection.textContent = "未在 B站页面";
+    connection.dataset.state = "idle";
+    if (folder.textContent === "读取中…") folder.textContent = "默认收藏夹（打开 B站可更换）";
+  });
 
-void refresh().catch((error) => {
-  folder.textContent = "请先打开 B站页面";
-  chooseButton.disabled = true;
-  playbackToggle.disabled = true;
-  connection.textContent = "未连接 B站";
-  connection.dataset.state = "idle";
-  showMessage(error instanceof Error ? error.message : "连接失败", "hint");
-});
-
-// Theme preferences remain available even when the active tab is not Bilibili.
-const themeToggle = document.querySelector<HTMLInputElement>("#theme-follow-system")!;
-const systemTheme = document.querySelector<HTMLElement>("#system-theme")!;
-const themeSettings = new SettingsRepository();
 const systemMedia = matchMedia("(prefers-color-scheme: dark)");
 const renderSystemTheme = () => {
   systemTheme.textContent = `当前系统：${systemMedia.matches ? "深色" : "浅色"}`;
 };
 renderSystemTheme();
 systemMedia.addEventListener("change", renderSystemTheme);
-let themeRevision = 0;
+
+interface ToggleBinding {
+  input: HTMLInputElement;
+  storageKey: string;
+  readValue: (settings: Awaited<ReturnType<SettingsRepository["load"]>>) => boolean;
+  saveValue: (enabled: boolean) => Promise<void>;
+  saveError: string;
+  revision: number;
+}
+
+const toggleBindings: ToggleBinding[] = [
+  {
+    input: playbackToggle,
+    storageKey: PLAYBACK_KEY,
+    readValue: (s) => s.playbackEnabled,
+    saveValue: (enabled) => localSettings.setPlaybackEnabled(enabled),
+    saveError: "倍速设置保存失败，请重试",
+    revision: 0,
+  },
+  {
+    input: autoNextToggle,
+    storageKey: AUTO_NEXT_KEY,
+    readValue: (s) => s.blockAutoNext,
+    saveValue: (enabled) => localSettings.setBlockAutoNext(enabled),
+    saveError: "连播设置保存失败，请重试",
+    revision: 0,
+  },
+  {
+    input: themeToggle,
+    storageKey: THEME_KEY,
+    readValue: (s) => s.themeFollowSystem,
+    saveValue: (enabled) => localSettings.setThemeFollowSystem(enabled),
+    saveError: "主题设置保存失败，请重试",
+    revision: 0,
+  },
+];
+
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes[THEME_KEY]) return;
-  themeRevision++;
-  themeToggle.checked = typeof changes[THEME_KEY].newValue === "boolean" ? changes[THEME_KEY].newValue : true;
-});
-const initialThemeRevision = themeRevision;
-void themeSettings.load().then(value => {
-  if (themeRevision === initialThemeRevision) themeToggle.checked = value.themeFollowSystem;
-  themeToggle.disabled = false;
-}).catch(() => { showMessage("无法读取主题设置，请重新打开扩展"); });
-themeToggle.addEventListener("change", async () => {
-  const previous = !themeToggle.checked;
-  const revision = themeRevision;
-  themeToggle.disabled = true;
-  try {
-    await themeSettings.setThemeFollowSystem(themeToggle.checked);
-    if (message.textContent === "主题设置保存失败，请重试") showMessage("");
-  } catch {
-    if (themeRevision === revision) themeToggle.checked = previous;
-    showMessage("主题设置保存失败，请重试");
-  } finally {
-    themeToggle.disabled = false;
+  if (area !== "local") return;
+  for (const binding of toggleBindings) {
+    const change = changes[binding.storageKey];
+    if (!change) continue;
+    binding.revision++;
+    binding.input.checked = typeof change.newValue === "boolean" ? change.newValue : true;
   }
 });
 
-// Playback preferences are available without a connected Bilibili tab.
-const autoNextToggle = document.querySelector<HTMLInputElement>("#block-auto-next")!;
-let autoNextRevision = 0;
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes[AUTO_NEXT_KEY]) return;
-  autoNextRevision++;
-  autoNextToggle.checked = typeof changes[AUTO_NEXT_KEY].newValue === "boolean" ? changes[AUTO_NEXT_KEY].newValue : true;
-});
-const initialAutoNextRevision = autoNextRevision;
-void themeSettings.load().then(value => {
-  if (autoNextRevision === initialAutoNextRevision) autoNextToggle.checked = value.blockAutoNext;
-  autoNextToggle.disabled = false;
-}).catch(() => { showMessage("无法读取连播设置，请重新打开扩展"); });
-autoNextToggle.addEventListener("change", async () => {
-  const previous = !autoNextToggle.checked;
-  const revision = autoNextRevision;
-  autoNextToggle.disabled = true;
-  try {
-    await themeSettings.setBlockAutoNext(autoNextToggle.checked);
-    if (message.textContent === "连播设置保存失败，请重试") showMessage("");
-  } catch {
-    if (autoNextRevision === revision) autoNextToggle.checked = previous;
-    showMessage("连播设置保存失败，请重试");
-  } finally {
-    autoNextToggle.disabled = false;
-  }
-});
+const initialRevisions = toggleBindings.map((b) => b.revision);
+void localSettings
+  .load()
+  .then((value) => {
+    toggleBindings.forEach((binding, index) => {
+      if (binding.revision === initialRevisions[index]) binding.input.checked = binding.readValue(value);
+      binding.input.disabled = false;
+    });
+    if (!tabConnected) {
+      const savedFolder = Object.values(value.foldersByMid)[0];
+      if (savedFolder?.title && (folder.textContent === "读取中…" || folder.textContent?.startsWith("默认收藏夹"))) {
+        folder.textContent = savedFolder.title;
+      }
+    }
+  })
+  .catch(() => {
+    showMessage("无法读取扩展设置，请重新打开扩展");
+  });
+
+for (const binding of toggleBindings) {
+  binding.input.addEventListener("change", async () => {
+    const previous = !binding.input.checked;
+    const revision = binding.revision;
+    binding.input.disabled = true;
+    try {
+      await binding.saveValue(binding.input.checked);
+      if (message.textContent === binding.saveError) showMessage("");
+    } catch {
+      if (binding.revision === revision) binding.input.checked = previous;
+      showMessage(binding.saveError);
+    } finally {
+      binding.input.disabled = false;
+    }
+  });
+}

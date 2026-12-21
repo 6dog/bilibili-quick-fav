@@ -28,6 +28,16 @@ await build({
 });
 
 await build({
+  entryPoints: [path.join(projectRoot, "src", "content", "favlist-boost.ts")],
+  outfile: path.join(outputRoot, "favlist-boost.js"),
+  bundle: true,
+  format: "iife",
+  target: "chrome120",
+  minify: false,
+  legalComments: "none",
+});
+
+await build({
   entryPoints: [path.join(projectRoot, "src", "popup", "main.ts")],
   outfile: path.join(outputRoot, "popup", "popup.js"),
   bundle: true,

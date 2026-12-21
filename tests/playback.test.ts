@@ -38,4 +38,22 @@ describe("playback session", () => {
     expect(video.playbackRate).toBe(1.5);
     controller.destroy();
   });
+
+  it("does not observe document.body on non-playback pages", () => {
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal("MutationObserver", class { observe = observe; disconnect = disconnect; });
+    history.replaceState({}, "", "/10/favlist");
+    const controller = new PlaybackController();
+    try {
+      controller.start(true);
+      expect(observe).not.toHaveBeenCalled();
+      history.replaceState({}, "", "/video/BV1abc123/");
+      controller.setRoute("www.bilibili.com/video/BV1abc123/");
+      expect(observe).toHaveBeenCalledTimes(1);
+    } finally {
+      controller.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
 });

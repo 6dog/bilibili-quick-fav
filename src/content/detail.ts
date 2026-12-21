@@ -92,6 +92,8 @@ export class DetailController {
   #settleUntil = 0;
   #stableFrames = 0;
   #lastSignature = "";
+  #started = false;
+  #observing = false;
 
   constructor(
     readonly service: FavoriteService,
@@ -99,12 +101,30 @@ export class DetailController {
   ) {}
 
   start(): void {
-    this.#observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
-    window.addEventListener("scroll", this.onScroll, { passive: true });
-    window.addEventListener("resize", this.onResize, { passive: true });
-    document.addEventListener("fullscreenchange", this.onResize);
-    document.addEventListener("webkitfullscreenchange", this.onResize);
+    this.#started = true;
+    this.syncPageListeners();
     this.refresh();
+  }
+
+  private syncPageListeners(): void {
+    const active = this.#started && Boolean(routeBvid());
+    if (active === this.#observing) return;
+    this.#observing = active;
+    if (active) {
+      this.#observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+      window.addEventListener("scroll", this.onScroll, { passive: true });
+      window.addEventListener("resize", this.onResize, { passive: true });
+      document.addEventListener("fullscreenchange", this.onResize);
+      document.addEventListener("webkitfullscreenchange", this.onResize);
+      return;
+    }
+    this.#observer.disconnect();
+    if (this.#frame) { cancelAnimationFrame(this.#frame); this.#frame = 0; }
+    if (this.#refreshFrame) { cancelAnimationFrame(this.#refreshFrame); this.#refreshFrame = 0; }
+    window.removeEventListener("scroll", this.onScroll);
+    window.removeEventListener("resize", this.onResize);
+    document.removeEventListener("fullscreenchange", this.onResize);
+    document.removeEventListener("webkitfullscreenchange", this.onResize);
   }
 
   private refresh(): void {
@@ -214,18 +234,14 @@ export class DetailController {
 
   resetRoute(): void {
     this.clearRecord();
-    window.setTimeout(() => this.refresh(), 0);
+    this.syncPageListeners();
+    if (routeBvid()) window.setTimeout(() => this.refresh(), 0);
   }
 
   destroy(): void {
+    this.#started = false;
     this.clearRecord();
-    this.#observer.disconnect();
+    this.syncPageListeners();
     this.#resize.disconnect();
-    if (this.#frame) cancelAnimationFrame(this.#frame);
-    if (this.#refreshFrame) cancelAnimationFrame(this.#refreshFrame);
-    window.removeEventListener("scroll", this.onScroll);
-    window.removeEventListener("resize", this.onResize);
-    document.removeEventListener("fullscreenchange", this.onResize);
-    document.removeEventListener("webkitfullscreenchange", this.onResize);
   }
 }

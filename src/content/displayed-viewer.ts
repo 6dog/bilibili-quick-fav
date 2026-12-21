@@ -57,18 +57,38 @@ export async function rememberViewerMid(mid: string): Promise<void> {
 
 // Watch native account UI only; unrelated card/comment changes do not rescan it.
 export function observeDisplayedViewer(onChange: () => void): () => void {
-  const header = "#biliMainHeader,.bili-header";
+  const headerSelector = "#biliMainHeader,.bili-header";
   let previous = displayedViewerMid();
-  const observer = new MutationObserver((records) => {
-    const relevant = records.some(record => {
-      if (record.target instanceof Element && record.target.closest(header)) return true;
-      return [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element
-        && (node.matches(header) || !!node.querySelector(header)));
-    });
-    if (!relevant) return;
+  let observedHeader: Element | null = null;
+  const check = () => {
     const next = displayedViewerMid();
     if (next !== previous) { previous = next; onChange(); }
+  };
+  const attach = () => {
+    observer.disconnect();
+    const header = document.querySelector(headerSelector);
+    if (header) {
+      observedHeader = header;
+      observer.observe(header, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
+      return;
+    }
+    observedHeader = null;
+    observer.observe(document.body, { childList: true, subtree: true });
+  };
+  const observer = new MutationObserver((records) => {
+    if (observedHeader) {
+      if (!observedHeader.isConnected) attach();
+      check();
+      return;
+    }
+    const found = records.some(record =>
+      [...record.addedNodes].some(node => node instanceof Element
+        && (node.matches(headerSelector) || !!node.querySelector(headerSelector))),
+    );
+    if (!found) return;
+    attach();
+    check();
   });
-  observer.observe(document.body, {childList:true,subtree:true,attributes:true,attributeFilter:["href"]});
+  attach();
   return () => observer.disconnect();
 }

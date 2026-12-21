@@ -77,7 +77,6 @@ try{
  const immediate=await c.eval(p,`({blue:${button}.classList.contains('active'),busy:${button}.getAttribute('aria-busy'),notice:${root}.querySelector('.notice')?.textContent})`);
  console.log(JSON.stringify({stage:'first-click',immediate,requests}));
  assert.equal(immediate.blue,true,'A click during loading must retain the add intent');
- assert.equal(immediate.notice,'已提交收藏','A click must immediately acknowledge submission');
  assert.equal(immediate.busy,'false');
  const feedbackMs=Date.now()-clickStart;
  await click(p); // Reverse immediately, without waiting for server checks.
@@ -93,7 +92,6 @@ try{
  await c.send('Page.bringToFront',{},detail.sessionId);
  const removeStart=Date.now();await click(detail,detailButton);
  assert.equal(await c.eval(detail,`${detailButton}.classList.contains('active')`),false);
- assert.equal(await c.eval(detail,`${root}.querySelector('.notice')?.textContent`),'已提交取消');
  const removeFeedbackMs=Date.now()-removeStart;
  await untilWriteCount(2);
  assert.equal(await c.eval(detail,`${root}.querySelector('.notice')?.textContent`),'已取消收藏');

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { AUTO_NEXT_KEY, THEME_KEY } from "../src/shared/settings";
+import { AUTO_NEXT_KEY, PLAYBACK_KEY, THEME_KEY } from "../src/shared/settings";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); document.body.innerHTML = ""; });
 
@@ -50,4 +50,10 @@ it("keeps auto-next settings usable off-site, synchronizes changes and rolls bac
   expect(document.querySelector("#message")?.textContent).toBe("连播设置保存失败，请重试");
   for (const listener of listeners) listener({ [AUTO_NEXT_KEY]: { newValue: false } }, "local");
   expect(toggle.checked).toBe(false);
+
+  const playback = document.querySelector<HTMLInputElement>("#playback-enabled")!;
+  expect(playback.disabled).toBe(false);
+  expect(playback.checked).toBe(true);
+  for (const listener of listeners) listener({ [PLAYBACK_KEY]: { newValue: false } }, "local");
+  expect(playback.checked).toBe(false);
 });

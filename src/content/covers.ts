@@ -23,9 +23,13 @@ export function extractBvid(link: HTMLAnchorElement): string | null {
 
 export function findVideoCoverSurface(link: HTMLAnchorElement): Element | null {
   if (link.closest(HEADER_SELECTOR)) return null;
-  const media = [...link.querySelectorAll(MEDIA_SELECTOR)]
-    .map((element) => ({ element, rect: element.getBoundingClientRect() }))
-    .sort((a, b) => rectArea(b.rect) - rectArea(a.rect))[0];
+  const mediaElements = link.querySelectorAll(MEDIA_SELECTOR);
+  if (mediaElements.length === 0) return null;
+  const media = mediaElements.length === 1
+    ? { element: mediaElements[0]!, rect: mediaElements[0]!.getBoundingClientRect() }
+    : [...mediaElements]
+      .map((element) => ({ element, rect: element.getBoundingClientRect() }))
+      .sort((a, b) => rectArea(b.rect) - rectArea(a.rect))[0];
   if (!media) return null;
   if (media.rect.width < 32 || media.rect.height < 18) return null;
   let surface: Element = media.element;
@@ -90,8 +94,8 @@ export class CoverController {
     }, { rootMargin: "0px", threshold: [0, 0.25] });
   }
 
-  start(): void {
-    this.beginScanning();
+  start(nativePaintReady = false): void {
+    this.beginScanning(nativePaintReady);
     document.addEventListener("pointermove", this.onPointerMove, { capture: true, passive: true });
     document.addEventListener("focusin", this.onFocusIn, true);
     document.addEventListener("load", this.onMediaLoad, true);
@@ -110,13 +114,13 @@ export class CoverController {
     this.#observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "src"] });
   }
 
-  private beginScanning(): void {
+  private beginScanning(nativePaintReady = false): void {
     this.#scanGeneration.abort(); this.#scanGeneration = new AbortController();
     this.#observer.disconnect(); this.#scanningReady = false;
     this.#pendingRoots.clear(); this.#pendingLinks.clear();
     if (this.#scanFrame !== null) cancelAnimationFrame(this.#scanFrame);
     this.#scanFrame = null;
-    if (!isNativeFolderPage()) {
+    if (nativePaintReady || !isNativeFolderPage()) {
       this.connectScanner(); this.#ready = Promise.resolve(true); return;
     }
     this.ui.host.dataset.coverPhase = "waiting-native-list";
@@ -137,9 +141,14 @@ export class CoverController {
 
   private register(link: HTMLAnchorElement): void {
     const bvid = extractBvid(link);
-    const surface = findVideoCoverSurface(link);
     const previous = this.#linkRecords.get(link);
-    if (!bvid || !surface) {
+    if (!bvid) {
+      if (previous) this.remove(previous);
+      return;
+    }
+    if (previous && previous.bvid === bvid && previous.surface.isConnected && link.contains(previous.surface)) return;
+    const surface = findVideoCoverSurface(link);
+    if (!surface) {
       if (previous) this.remove(previous);
       return;
     }
@@ -185,6 +194,10 @@ export class CoverController {
       }
       for (const node of mutation.addedNodes) if (node instanceof Element) this.#pendingRoots.add(node);
     }
+    this.scheduleScanFrame();
+  }
+
+  private scheduleScanFrame(): void {
     if (this.#scanFrame !== null) return;
     this.#scanFrame = requestAnimationFrame(() => {
       this.#scanFrame = null;
@@ -249,6 +262,16 @@ export class CoverController {
   }
 
   readonly onPointerMove = (event: PointerEvent): void => {
+    if (
+      this.#active &&
+      this.#active.surface.isConnected &&
+      this.#active.link.isConnected &&
+      extractBvid(this.#active.link) === this.#active.bvid &&
+      event.target instanceof Node &&
+      (event.target === this.ui.coverButton || this.ui.coverButton.contains(event.target) || this.#active.surface.contains(event.target))
+    ) {
+      return;
+    }
     this.activate(this.recordFromEvent(event));
   };
 
@@ -261,7 +284,11 @@ export class CoverController {
     const target = event.target;
     if (!(target instanceof Element) || !target.matches(MEDIA_SELECTOR)) return;
     const link = target.closest(VIDEO_LINK_SELECTOR);
-    if (link instanceof HTMLAnchorElement) this.register(link);
+    if (!(link instanceof HTMLAnchorElement)) return;
+    const previous = this.#linkRecords.get(link);
+    if (previous && previous.bvid === extractBvid(link) && previous.surface.isConnected && link.contains(previous.surface)) return;
+    this.#pendingLinks.add(link);
+    this.scheduleScanFrame();
   };
 
   private activate(record: CoverRecord | null): void {
@@ -286,7 +313,7 @@ export class CoverController {
     this.#hoverTimer = window.setTimeout(() => {
       this.#hoverTimer = null;
       if (this.#active === record) void this.service.load(record.bvid, "high");
-    }, 100);
+    }, 65);
   }
 
   private schedulePrefetch(delay = 300): void {
@@ -303,16 +330,18 @@ export class CoverController {
 
   private candidates(): CoverRecord[] {
     const unique = new Set<string>();
-    return [...this.#visible].filter(record => {
-      if (!record.surface.isConnected || (this.#preparedUntil.get(record.bvid) ?? 0) > Date.now()
-        || this.service.snapshot(record.bvid).status === "mutating" || unique.has(record.bvid)) return false;
+    const now = Date.now();
+    const measured: Array<{ record: CoverRecord; rect: DOMRect }> = [];
+    for (const record of this.#visible) {
+      if (!record.surface.isConnected || (this.#preparedUntil.get(record.bvid) ?? 0) > now
+        || this.service.snapshot(record.bvid).status === "mutating" || unique.has(record.bvid)) continue;
       const rect = record.surface.getBoundingClientRect();
-      if (!usableRect(rect)) return false;
-      unique.add(record.bvid); return true;
-    }).sort((a,b) => {
-      const x=a.surface.getBoundingClientRect(), y=b.surface.getBoundingClientRect();
-      return x.top-y.top || x.left-y.left;
-    });
+      if (!usableRect(rect)) continue;
+      unique.add(record.bvid);
+      measured.push({ record, rect });
+    }
+    measured.sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
+    return measured.map((item) => item.record);
   }
 
   private async prefetchVisible(generation: number): Promise<void> {
@@ -366,8 +395,11 @@ export class CoverController {
   }
 
   readonly clearActive = (): void => {
-    if (this.#hoverTimer !== null) window.clearTimeout(this.#hoverTimer);
-    this.#hoverTimer = null;
+    if (this.#hoverTimer !== null) {
+      window.clearTimeout(this.#hoverTimer);
+      this.#hoverTimer = null;
+    }
+    if (!this.#active && !this.#unsubscribe) return;
     if (this.#active) this.#activeResize.unobserve(this.#active.surface);
     this.#active = null;
     this.#unsubscribe?.();

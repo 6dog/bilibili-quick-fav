@@ -25,7 +25,7 @@ try{
  const control=await c.page(`chrome-extension://${id}/popup/index.html`);pages.push(control);await until(control,`typeof chrome!=='undefined'&&!!chrome.storage?.local`);
  await c.eval(control,`chrome.storage.local.set({'qfav.folder.v2.10':{id:'20',title:'快捷'},'qfav.theme-follow-system.v1':false,'qfav.playback.v2':false})`);
  const p=await c.page('about:blank');pages.push(p);await c.send('Fetch.enable',{patterns:[{urlPattern:'https://*.bilibili.com/*',requestStage:'Request'}]},p.sessionId);
- await c.send('Page.navigate',{url:'https://space.bilibili.com/10/favlist?fid=30&ftype=create'},p.sessionId);
+ await c.send('Page.navigate',{url:'https://space.bilibili.com/99/favlist?fid=30&ftype=create'},p.sessionId);
  await until(p,`document.readyState==='complete'`);
  await wait(300);assert.equal(await c.eval(p,`!!document.querySelector('#qfav-extension-root')`),false,'No overlay or favorite service before native paint');assert.equal(requests.filter(r=>r.path.includes('/created/list')).length,0);assert.equal(await c.eval(p,`document.querySelectorAll('[data-card]').length`),0);
  await until(p,`window.nativeTiming?.painted && document.querySelector('#qfav-extension-root')?.dataset.coverPhase==='ready'`);

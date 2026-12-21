@@ -30,7 +30,7 @@ c.socket.addEventListener('message',async event=>{
     assert.equal(p.get('rid'),String(videos[0][1]));await wait(200);state.set(p.get('rid'),false);mutations++;
     body=JSON.stringify({code:0,data:null});
    }else throw new Error('Unexpected request: '+u.pathname);
-  }else body=fixture(u.hostname==='space.bilibili.com'&&u.searchParams.get('fid')==='20');
+  }else body=fixture(u.hostname==='space.bilibili.com'&&u.pathname.startsWith('/10/'));
   const origin=request.headers.Origin||request.headers.origin||'https://'+u.hostname;
   await c.send('Fetch.fulfillRequest',{requestId,responseCode:200,body:Buffer.from(body).toString('base64'),responseHeaders:[{name:'Content-Type',value:u.hostname==='api.bilibili.com'?'application/json':'text/html'},{name:'Access-Control-Allow-Origin',value:origin},{name:'Access-Control-Allow-Credentials',value:'true'},...u.hostname!=='api.bilibili.com'?[{name:'Set-Cookie',value:'bili_jct=qfav_mock_only; Path=/; Secure; SameSite=Lax'}]:[]]},m.sessionId);
  }catch(error){errors.push(String(error));await c.send('Fetch.failRequest',{requestId,errorReason:'Aborted'},m.sessionId).catch(()=>{});}
@@ -40,7 +40,7 @@ async function hover(p,index){
  await c.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0},p.sessionId);
  const point=await c.eval(p,`(()=>{const r=document.querySelector('[data-cover="${index}"]').getBoundingClientRect();return {x:r.x+70,y:r.y+70}})()`);
  const start=Date.now();await c.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point},p.sessionId);
- const info=await c.eval(p,`({visible:${button}.classList.contains('visible'),active:${button}.classList.contains('active'),fill:${button}.querySelector('svg').getAttribute('fill'),background:getComputedStyle(${button}).backgroundColor,busy:${button}.getAttribute('aria-busy')})`);
+ const info=await c.eval(p,`({visible:${button}.classList.contains('visible'),active:${button}.classList.contains('active'),fill:${button}.querySelector('svg').getAttribute('fill'),bgImage:getComputedStyle(${button}).backgroundImage,background:getComputedStyle(${button}).backgroundColor,busy:${button}.getAttribute('aria-busy')})`);
  return {info,elapsedMs:Date.now()-start};
 }
 async function click(p){
@@ -55,7 +55,7 @@ try{
  await c.eval(control,`chrome.storage.local.set({'qfav.folder.v2.10':{id:'20',title:'快捷'},'qfav.theme-follow-system.v1':false,'qfav.playback.v2':false})`);
  for(const [label,url,own] of [
   ['home','https://www.bilibili.com/qfav-hover-test',false],['dynamic','https://t.bilibili.com/qfav-hover-test',false],
-  ['search','https://search.bilibili.com/qfav-hover-test',false],['other-folder','https://space.bilibili.com/10/favlist?fid=30&ftype=create',false],
+  ['search','https://search.bilibili.com/qfav-hover-test',false],['other-user-folder','https://space.bilibili.com/99/favlist?fid=30&ftype=create',false],
   ['selected-folder','https://space.bilibili.com/10/favlist?fid=20&ftype=create',true],
  ]){
   const p=await c.page('about:blank');pages.push(p);const startCount=requests.length,completedBefore=completed;
@@ -66,13 +66,13 @@ try{
   if(!own)while(completed-completedBefore<expected&&Date.now()<end)await wait(30);
   await wait(450);assert.equal(completed-completedBefore,expected,'Visible preparation must complete before hovering');
   const preparedCount=requests.length;
-  const blue=await hover(p,0);assert.equal(blue.info.active,true,JSON.stringify({label,blue}));assert.equal(blue.info.fill,'#00aeec');assert.equal(blue.info.busy,'false');
+  const blue=await hover(p,0);assert.equal(blue.info.active,true,JSON.stringify({label,blue}));assert.equal(blue.info.fill,'#ffffff');assert(blue.info.bgImage.includes('linear-gradient'));assert.equal(blue.info.busy,'false');
   let clear=null;
-  if(!own){clear=await hover(p,1);assert.equal(clear.info.active,false);assert.equal(clear.info.fill,'none');assert.equal(clear.info.background,'rgba(0, 0, 0, 0)');}
+  if(!own){clear=await hover(p,1);assert.equal(clear.info.active,false);assert.equal(clear.info.fill,'none');assert.equal(clear.info.bgImage,'none');}
   else{
    await click(p);assert.equal(await c.eval(p,`${button}.classList.contains('active')`),false);
    await until(p,`${root}.querySelector('.notice')?.textContent==='已取消收藏'`);
-   clear=await hover(p,0);assert.equal(clear.info.active,false);assert.equal(clear.info.fill,'none');assert.equal(clear.info.background,'rgba(0, 0, 0, 0)');
+   clear=await hover(p,0);assert.equal(clear.info.active,false);assert.equal(clear.info.fill,'none');assert.equal(clear.info.bgImage,'none');
    const another=await hover(p,1);assert.equal(another.info.active,true,'Removing one cover must not change another');
   }
   if(label==='home'){

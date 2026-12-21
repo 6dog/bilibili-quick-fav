@@ -51,25 +51,43 @@ export class PlaybackController {
   #observer = new MutationObserver(() => this.scheduleScan());
   #scanFrame = 0;
   #timers = new Set<number>();
+  #started = false;
+  #observing = false;
 
   start(enabled: boolean): void {
+    this.#started = true;
     this.#enabled = enabled;
-    this.#observer.observe(document.body, { childList: true, subtree: true });
-    document.addEventListener("click", this.onDocumentClick, true);
+    this.syncObserver();
     this.scan();
+  }
+
+  private syncObserver(): void {
+    const active = this.#started && this.#enabled && isSupportedPlaybackPage();
+    if (active === this.#observing) return;
+    this.#observing = active;
+    if (active) {
+      this.#observer.observe(document.body, { childList: true, subtree: true });
+      document.addEventListener("click", this.onDocumentClick, true);
+      return;
+    }
+    this.#observer.disconnect();
+    if (this.#scanFrame) { cancelAnimationFrame(this.#scanFrame); this.#scanFrame = 0; }
+    document.removeEventListener("click", this.onDocumentClick, true);
   }
 
   setEnabled(enabled: boolean): void {
     const wasEnabled = this.#enabled;
     this.#enabled = enabled;
+    this.syncObserver();
     if (enabled && !wasEnabled) { this.scheduleScan(); this.scheduleApplySequence(); }
-    else this.clearTimers();
+    else if (!enabled) this.clearTimers();
   }
 
   setRoute(routeKey: string): void {
     if (routeKey === this.#session.routeKey) return;
     this.#session = { routeKey, manualRate: null, internalUntil: 0, resetUntil: 0 };
     this.detachVideo();
+    this.syncObserver();
     this.scheduleScan();
   }
 
@@ -175,10 +193,9 @@ export class PlaybackController {
   };
 
   destroy(): void {
+    this.#started = false;
     this.clearTimers();
     this.detachVideo();
-    this.#observer.disconnect();
-    if (this.#scanFrame) cancelAnimationFrame(this.#scanFrame);
-    document.removeEventListener("click", this.onDocumentClick, true);
+    this.syncObserver();
   }
 }

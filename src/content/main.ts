@@ -4,8 +4,9 @@ import { AUTO_NEXT_KEY, FOLDER_KEY_PREFIX, PLAYBACK_KEY, SETTINGS_KEY, SettingsR
 import { BiliApi } from "./api";
 import { CoverController } from "./covers";
 import { DetailController } from "./detail";
-import { displayedViewerMid, observeDisplayedViewer } from "./displayed-viewer";
+import { observeDisplayedViewer } from "./displayed-viewer";
 import { FavoriteService } from "./favorites";
+import { startFavlistLinkBooster } from "./favlist-links";
 import { OverlayUi } from "./overlay";
 import { AutoNextController } from "./auto-next";
 import { PlaybackController } from "./playback";
@@ -34,6 +35,7 @@ async function start(): Promise<void> {
   ui.host.dataset.version = EXTENSION_VERSION;
   ui.host.dataset.runtime = "chrome-extension";
   const service = new FavoriteService(new BiliApi(), settings, ui);
+  startFavlistLinkBooster(() => service.favlistEntryTarget());
   const covers = new CoverController(service, ui);
   const detail = new DetailController(service, ui);
   const playback = new PlaybackController();
@@ -42,14 +44,14 @@ async function start(): Promise<void> {
   const routes = new RouteCoordinator();
 
   playback.start(currentSettings.playbackEnabled);
-  covers.start();
+  covers.start(true);
   detail.start();
   let preparationRevision = 0;
   const prepareFavorites = () => {
     const revision = ++preparationRevision;
     void covers.whenReady().then(ready => {
       if (!ready || revision !== preparationRevision) return;
-      if (displayedViewerMid()) void service.prepareContext();
+      void service.prepareContext();
       void service.warmFolderPage();
     });
   };
@@ -90,24 +92,26 @@ async function start(): Promise<void> {
     ui.showNotice("检测到旧版油猴脚本，请先禁用旧版再使用扩展");
   };
   const legacyObserver = new MutationObserver(stopIfLegacy);
-  legacyObserver.observe(document.body, { childList: true, subtree: true });
+  legacyObserver.observe(document.body, { childList: true });
   stopIfLegacy();
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    if (Object.keys(changes).some(key => key === SETTINGS_KEY || key.startsWith(FOLDER_KEY_PREFIX))) covers.resetPreparation();
-    if (changes[AUTO_NEXT_KEY] || changes[SETTINGS_KEY]) {
-      void settings.load().then(value => autoNext.setEnabled(value.blockAutoNext));
+    if (changes[AUTO_NEXT_KEY] || changes[PLAYBACK_KEY] || changes[SETTINGS_KEY]) {
+      void settings.load().then((value) => {
+        if (changes[AUTO_NEXT_KEY] || changes[SETTINGS_KEY]) autoNext.setEnabled(value.blockAutoNext);
+        if (changes[PLAYBACK_KEY] || changes[SETTINGS_KEY]) playback.setEnabled(value.playbackEnabled);
+      });
     }
-    if (changes[PLAYBACK_KEY] || changes[SETTINGS_KEY]) {
-      void settings.load().then((value) => playback.setEnabled(value.playbackEnabled));
-    }
-    if (Object.entries(changes).some(([key, change]) => {
+    const folderContextChanged = Object.entries(changes).some(([key, change]) => {
       if (key === SETTINGS_KEY) return true;
       if (!key.startsWith(FOLDER_KEY_PREFIX)) return false;
       return !service.isOwnFolderChange(key.slice(FOLDER_KEY_PREFIX.length), change.newValue);
-    })) {
+    });
+    if (folderContextChanged) {
       refreshFavoriteContext();
+    } else if (Object.keys(changes).some((key) => key.startsWith(FOLDER_KEY_PREFIX))) {
+      covers.resetPreparation();
     }
   });
   window.addEventListener("focus", () => { void service.refreshOnFocus(); });
@@ -127,11 +131,6 @@ async function start(): Promise<void> {
             const value = await settings.load();
             sendResponse({ ok: true, status: await service.getExtensionStatus(value.playbackEnabled) });
             return;
-          }
-          if (request.type === "SET_PLAYBACK_ENABLED") {
-            await settings.setPlaybackEnabled(request.enabled);
-            playback.setEnabled(request.enabled);
-            sendResponse({ ok: true });
           }
         } catch (error) {
           sendResponse({ ok: false, error: error instanceof Error ? error.message : "操作失败" });

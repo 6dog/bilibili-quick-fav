@@ -55,4 +55,18 @@ describe('native folder gets first paint',()=>{
    expect(t.measure).toHaveBeenCalledTimes(2);
   }finally{covers.destroy();ui.destroy();}
  });
+ it('skips re-measuring already registered covers on subsequent image loads or src changes',async()=>{
+  vi.useFakeTimers();vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
+  const service={load:vi.fn(),snapshot:()=>({status:'unknown',active:false,configured:false,folderTitle:null}),subscribe:()=>()=>{}} as unknown as FavoriteService;
+  const ui=new OverlayUi(),covers=new CoverController(service,ui);try{
+   covers.start();const t=card();document.body.append(t.wrap);
+   await vi.advanceTimersByTimeAsync(20);
+   const initialCalls=t.measure.mock.calls.length;
+   expect(initialCalls).toBe(2);
+   t.img.setAttribute('src','lazy-loaded.jpg');
+   t.img.dispatchEvent(new Event('load',{bubbles:true}));
+   await vi.advanceTimersByTimeAsync(20);
+   expect(t.measure).toHaveBeenCalledTimes(initialCalls);
+  }finally{covers.destroy();ui.destroy();}
+ });
 });

@@ -34,7 +34,7 @@ describe("confirmed versus optimistic favorite state", () => {
     const {service,notice} = setup(api); header(); await service.prepareContext();
     const operation = service.toggle("BV1abc",true);
     expect(service.snapshot("BV1abc")).toMatchObject({active:true,confirmedActive:null,desiredActive:true});
-    expect(notice).toHaveBeenLastCalledWith("已提交收藏",1200);
+    expect(notice).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(api.reads).toBe(0); held.resolve(); await operation;
     expect(service.snapshot("BV1abc")).toMatchObject({active:true,confirmedActive:true,desiredActive:null});

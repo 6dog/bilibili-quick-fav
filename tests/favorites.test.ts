@@ -57,19 +57,22 @@ describe("FavoriteService", () => {
     unsubscribe();
   });
 
-  it("continues the first toggle after choosing a quick folder", async () => {
+  it("automatically selects the default folder on first toggle without opening a picker", async () => {
     const api = new FakeApi();
     const settings = new MemorySettings();
     settings.value.foldersByMid = {};
+    const chooseFolder = vi.fn(async () => null);
     const service = new FavoriteService(api, settings, {
-      chooseFolder: async (folders) => folders[0] ?? null,
+      chooseFolder,
       showNotice: () => undefined,
     });
     const unsubscribe = service.subscribe("BV1abc", () => undefined);
 
     const result = await service.toggle("BV1abc");
 
-    expect(result).toMatchObject({ status: "active", active: true, configured: true });
+    expect(chooseFolder).not.toHaveBeenCalled();
+    expect(settings.value.foldersByMid["10"]).toEqual({ id: "20", title: "快捷" });
+    expect(result).toMatchObject({ status: "active", active: true, configured: true, folderId: "20" });
     expect(api.writes).toEqual([{ aid: 99, folderId: "20", active: true }]);
     unsubscribe();
   });
@@ -86,10 +89,10 @@ describe("FavoriteService", () => {
     expect((await service.toggle("BV1abc")).active).toBe(true);
     expect(api.writes).toEqual([{ aid: 99, folderId: "20", active: true }]);
     expect(api.stateReads).toBe(1);
-    expect(notices).toEqual(["已提交收藏", "已收藏"]);
+    expect(notices).toEqual(["已收藏"]);
     expect((await service.toggle("BV1abc")).active).toBe(false);
     expect(api.writes[1]).toEqual({ aid: 99, folderId: "20", active: false });
-    expect(notices).toEqual(["已提交收藏", "已收藏", "已提交取消", "已取消收藏"]);
+    expect(notices).toEqual(["已收藏", "已取消收藏"]);
   });
 
   it("deduplicates concurrent toggles into one write", async () => {
@@ -150,10 +153,12 @@ describe("FavoriteService", () => {
     expect(api.writes).toHaveLength(1);
   });
 
-  it("clears a deleted quick folder so the next click can choose again", async () => {
+  it("automatically switches to a remaining folder when the configured folder was deleted", async () => {
     class DeletedFolderApi extends FakeApi {
-      override async getFolderState(): Promise<boolean> {
-        throw new BiliApiError("快捷收藏夹不存在或已被删除", "folder-missing");
+      override async getFolderState(_mid: string, _aid: number, folderId: string): Promise<boolean> {
+        if (folderId === "20") throw new BiliApiError("快捷收藏夹不存在或已被删除", "folder-missing");
+        this.stateReads += 1;
+        return true;
       }
     }
     const settings = new MemorySettings();
@@ -163,12 +168,12 @@ describe("FavoriteService", () => {
       showNotice: (message) => notices.push(message),
     });
     const result = await service.load("BV1abc", "high");
-    expect(settings.value.foldersByMid["10"]).toBeUndefined();
-    expect(result.configured).toBe(false);
-    expect(notices).toContain("快捷收藏夹已失效，请重新选择");
+    expect(settings.value.foldersByMid["10"]).toEqual({ id: "30", title: "其它" });
+    expect(result).toMatchObject({ configured: true, active: true, folderId: "30", folderTitle: "其它" });
+    expect(notices).toContain("原收藏夹不存在，已切换到「其它」");
   });
 
-  it("does not write after a route change closes the folder picker", async () => {
+  it("does not save a folder selection after a route change closes the manual folder picker", async () => {
     const api = new FakeApi();
     const settings = new MemorySettings();
     settings.value.foldersByMid = {};
@@ -180,11 +185,11 @@ describe("FavoriteService", () => {
       cancelFolderPicker: () => closePicker(),
       showNotice: () => undefined,
     });
-    const operation = service.toggle("BV1abc");
+    const selection = service.openFolderPicker();
     await vi.waitFor(() => expect(pickerOpened).toBe(true));
     service.resetRoute();
-    await operation;
-    expect(api.writes).toHaveLength(0);
+    expect(await selection).toBeNull();
+    expect(settings.value.foldersByMid["10"]).toBeUndefined();
   });
 
   it("does not publish a stale state after route reset", async () => {
@@ -384,12 +389,37 @@ describe("instant state on the selected folder page", () => {
     expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({ status: "active", active: true }));
   });
 
-  it("never marks another selected folder blue just because the video is in this page", async () => {
-    page("10", "30"); const api = new FakeApi(); const service = make(api);
+  it("shows blue and removes directly from any owned created folder, while ignoring another user's folder", async () => {
+    page("10", "30");
+    const api = new FakeApi();
+    const service = make(api);
     await service.warmFolderPage();
+    expect(service.snapshot("BV1AuyxzuEnK").active).toBe(true);
+    expect((await service.load("BV1AuyxzuEnK")).active).toBe(true);
+    expect(api.stateReads).toBe(0);
+    await service.toggle("BV1AuyxzuEnK");
+    expect(api.writes).toEqual([{ aid: 99, folderId: "30", active: false }]);
     expect(service.snapshot("BV1AuyxzuEnK").active).toBe(false);
-    expect((await service.load("BV1AuyxzuEnK")).active).toBe(false);
-    expect(api.stateReads).toBe(1);
+
+    // Another user's favorites folder is treated like a normal external video list.
+    page("99", "30");
+    const otherApi = new FakeApi();
+    const otherService = make(otherApi);
+    await otherService.warmFolderPage();
+    expect(otherService.snapshot("BV1AuyxzuEnK").active).toBe(false);
+    expect((await otherService.load("BV1AuyxzuEnK")).active).toBe(false);
+    expect(otherApi.stateReads).toBe(1);
+  });
+
+  it("shows blue immediately on default /favlist URL without fid parameter and removes from default folder", async () => {
+    vi.stubGlobal("location", new URL("https://space.bilibili.com/10/favlist"));
+    document.body.innerHTML = '<div id="biliMainHeader"><div class="header-avatar-wrap"><a class="header-entry-avatar" href="https://space.bilibili.com/10"></a></div></div><div class="fav-video-list"><a href="https://www.bilibili.com/video/BV1AuyxzuEnK/"><img></a></div>';
+    const api = new FakeApi();
+    const service = make(api);
+    expect(service.snapshot("BV1AuyxzuEnK").active).toBe(true);
+    await service.warmFolderPage();
+    await service.toggle("BV1AuyxzuEnK");
+    expect(api.writes).toEqual([{ aid: 99, folderId: "20", active: false }]);
   });
 
   it("uses the visible blue remove intent without a preflight read", async () => {
@@ -472,8 +502,11 @@ describe("accepted cover click intent", () => {
     expect(api.stateReads).toBe(1);
   });
 
-  it("settles pending feedback when folder selection is cancelled", async () => {
-    const api = new FakeApi(); const settings = new MemorySettings(); settings.value.foldersByMid = {};
+  it("settles pending feedback when the account has no folders at all", async () => {
+    class EmptyFoldersApi extends FakeApi {
+      override async getFolders(): Promise<BiliFolder[]> { return []; }
+    }
+    const api = new EmptyFoldersApi(); const settings = new MemorySettings(); settings.value.foldersByMid = {};
     const close = vi.fn();
     const service = new FavoriteService(api, settings, { chooseFolder: async () => null, showNotice: () => undefined, showPending: () => close });
     await service.toggle("BV1abc", true);

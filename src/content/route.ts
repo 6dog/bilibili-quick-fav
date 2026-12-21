@@ -45,10 +45,14 @@ export class RouteCoordinator {
     if (navigation) {
       this.#navigation = navigation;
       navigation.addEventListener("navigate", this.#check);
+      navigation.addEventListener("currententrychange", this.#check);
+    } else {
+      this.#observer = new MutationObserver(() => this.scheduleCheck());
+      this.#observer.observe(document.documentElement, { childList: true, subtree: true });
     }
-    this.#observer = new MutationObserver(() => this.scheduleCheck());
-    this.#observer.observe(document.documentElement, { childList: true, subtree: true });
-    this.#pollTimer = window.setInterval(this.#check, 1_000);
+    this.#pollTimer = window.setInterval(() => {
+      if (!document.hidden) this.check();
+    }, 1_000);
   }
 
   stop(): void {
@@ -56,6 +60,7 @@ export class RouteCoordinator {
     window.removeEventListener("hashchange", this.#check);
     window.removeEventListener("pageshow", this.#check);
     this.#navigation?.removeEventListener("navigate", this.#check);
+    this.#navigation?.removeEventListener("currententrychange", this.#check);
     this.#navigation = null;
     this.#observer?.disconnect();
     this.#observer = null;
